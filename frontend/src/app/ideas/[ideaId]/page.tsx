@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { TopNav } from '@/components/layout/TopNav';
+import { AdminIdeaWorkspace } from '@/components/admin/AdminIdeaWorkspace';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { RatingPreview } from '@/components/ideas/RatingPreview';
 import { TractionMetricsEditor } from '@/components/ideas/TractionMetricsEditor';
@@ -43,6 +44,7 @@ function IdeaDetails({ ideaId }: { ideaId: string }) {
   const signInUrl = loginHref(validId ? `/ideas/${ideaId}` : '/pitch-board');
   const [ideaOverride, setIdeaOverride] = useState<{ idea: Idea; userId: string } | null>(null);
   const idea = ideaOverride && ideaOverride.userId === userId ? ideaOverride.idea : detail.data;
+  const isAdministrator = user?.role === 'ADMINISTRATOR';
   const isPublished = idea?.status === 'PUBLISHED';
   const isOwner = !!user && user.id === idea?.founder.id;
   const founderContact = idea?.contact?.trim();
@@ -51,8 +53,8 @@ function IdeaDetails({ ideaId }: { ideaId: string }) {
   const canComment = !!user && isPublished && !!idea &&
     (isOwner || (idea.feedbackEnabled && idea.allowedCommenterRoles.includes(user.role)));
   const loadComments = useCallback((signal: AbortSignal) => getComments(ideaId, signal), [ideaId]);
-  const feedback = useApiResource(isPublished ? loadComments : null, userId);
-  const bookmarks = useSavedIdeas(isPublished);
+  const feedback = useApiResource(isPublished && !isAdministrator ? loadComments : null, userId);
+  const bookmarks = useSavedIdeas(isPublished && !isAdministrator);
   const saved = bookmarks.data?.some((item) => item.id === idea?.id) ?? false;
   const [activeThumb, setActiveThumb] = useState(0);
   const [failedImages, setFailedImages] = useState<string[]>([]);
@@ -179,6 +181,8 @@ function IdeaDetails({ ideaId }: { ideaId: string }) {
       </div>
     );
   }
+
+  if (isAdministrator) return <AdminIdeaWorkspace initialIdea={idea} />;
 
   const stageLabel = idea.developmentStage ? STAGE_LABELS[idea.developmentStage] : 'Stage pending';
   const currentStageIndex = idea.developmentStage ? STAGES_ORDER.indexOf(idea.developmentStage) : -1;
