@@ -23,6 +23,7 @@ import {
 import { useApiResource } from '@/utils/useApiResource';
 
 type WizardStep = 1 | 2 | 3;
+const CONTACT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const COMMENT_ROLES: UserRole[] = ['STUDENT', 'PROFESSOR', 'INVESTOR', 'ADMINISTRATOR'];
 const STAGE_DESCRIPTIONS: Record<DevelopmentStage, string> = {
   CONCEPT: 'Concept & research',
@@ -105,6 +106,7 @@ function PublishWizard({ user, initialDraft, initialStep }: { user: AuthUser; in
   const [elevatorPitch, setElevatorPitch] = useState(initialDraft?.elevatorPitch ?? '');
   const [problemStatement, setProblemStatement] = useState(initialDraft?.problemStatement ?? '');
   const [description, setDescription] = useState(initialDraft?.solutionDescription ?? '');
+  const [contact, setContact] = useState(initialDraft?.contact ?? '');
   const [industries, setIndustries] = useState<IdeaTag[]>(initialDraft?.tags ?? []);
   const [stage, setStage] = useState<DevelopmentStage | null>(initialDraft?.developmentStage ?? null);
   const [mvpUrl, setMvpUrl] = useState(initialDraft?.mvpUrl ?? '');
@@ -168,6 +170,7 @@ function PublishWizard({ user, initialDraft, initialStep }: { user: AuthUser; in
     if (!elevatorPitch.trim() || elevatorPitch.trim().length > 300) validation.elevatorPitch = 'Enter an elevator pitch of 1 to 300 characters.';
     if (!problemStatement.trim() || problemStatement.trim().length > 2000) validation.problemStatement = 'Enter a problem statement of 1 to 2,000 characters.';
     if (!description.trim() || description.trim().length > 2000) validation.description = 'Enter a solution description of 1 to 2,000 characters.';
+    if (contact.trim() && !CONTACT_EMAIL_PATTERN.test(contact.trim())) validation.contact = 'Enter a valid contact email address.';
     setErrors(validation);
     return Object.keys(validation).length === 0;
   }
@@ -182,6 +185,7 @@ function PublishWizard({ user, initialDraft, initialStep }: { user: AuthUser; in
           elevatorPitch: elevatorPitch.trim(),
           problemStatement: problemStatement.trim(),
           solutionDescription: description.trim(),
+          contact: contact.trim(),
         });
       } catch (error) {
         if (!draft && error instanceof ApiError && error.status === undefined) {
@@ -564,6 +568,42 @@ function PublishWizard({ user, initialDraft, initialStep }: { user: AuthUser; in
                         {errors.description}
                       </p>
                     )}
+                  </div>
+
+                  {/* Contact email */}
+                  <div>
+                    <label
+                      htmlFor="idea-contact"
+                      className="mb-[6px] block font-sans text-[13px] font-bold text-[#0f1b2d]"
+                    >
+                      Contact email <span className="font-normal text-[#64748b]">(optional)</span>
+                    </label>
+                    <input
+                      id="idea-contact"
+                      type="email"
+                      maxLength={320}
+                      value={contact}
+                      onChange={(e) => {
+                        setContact(e.target.value);
+                        if (errors.contact) setErrors((prev) => ({ ...prev, contact: '' }));
+                      }}
+                      placeholder="you@example.com"
+                      aria-invalid={!!errors.contact}
+                      aria-describedby={errors.contact ? 'idea-contact-error' : undefined}
+                      className={`h-[44px] w-full rounded-[10px] border px-[14px] font-sans text-[14px] text-[#0f1b2d] placeholder:text-[#64748b] focus:outline-none focus:ring-2 ${
+                        errors.contact
+                          ? 'border-[#dc2626] focus:ring-[#dc2626]/20'
+                          : 'border-[#e4e9f0] focus:border-[#4865ff] focus:ring-[#4865ff]/15'
+                      }`}
+                    />
+                    {errors.contact && (
+                      <p id="idea-contact-error" className="mt-1.5 font-sans text-[12px] font-medium text-[#dc2626]">
+                        {errors.contact}
+                      </p>
+                    )}
+                    <p className="mt-1.5 font-sans text-[12px] text-[#64748b]">
+                      Investors can use this address to contact you.
+                    </p>
                   </div>
                 </div>
 

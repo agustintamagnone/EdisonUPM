@@ -33,6 +33,7 @@ export interface Attachment {
 export interface Idea extends IdeaSummary {
   problemStatement: string;
   solutionDescription: string;
+  contact: string | null;
   mvpUrl: string | null;
   metrics: string[];
   hasMetrics: boolean;
@@ -68,6 +69,7 @@ export interface IdeaBasics {
   elevatorPitch: string;
   problemStatement: string;
   solutionDescription: string;
+  contact: string;
 }
 
 export interface IdeaClassification {
