@@ -14,7 +14,7 @@ const tabs = [
 ] as const;
 
 interface TopNavProps {
-  activeTab?: (typeof tabs)[number]['id'] | 'none';
+  activeTab?: (typeof tabs)[number]['id'] | 'admin' | 'none';
 }
 
 export function TopNav({ activeTab = 'none' }: TopNavProps) {
@@ -42,6 +42,14 @@ export function TopNav({ activeTab = 'none' }: TopNavProps) {
               {tab.label}
             </Link>
           ))}
+          {user?.role === 'ADMINISTRATOR' && (
+            <Link href="/admin" aria-current={pathname.startsWith('/admin') ? 'page' : activeTab === 'admin' ? 'location' : undefined}
+              className={`flex min-h-10 items-center whitespace-nowrap rounded-[8px] px-3 font-sans text-[14px] transition-colors ${activeTab === 'admin' || pathname.startsWith('/admin')
+                ? 'bg-[#e8ebfe] font-semibold text-[#4865ff]'
+                : 'font-medium text-[#334155] hover:bg-[#f4f7fa] hover:text-[#0f1b2d]'}`}>
+              Admin
+            </Link>
+          )}
         </nav>
 
         <div className="order-2 flex shrink-0 items-center gap-2 sm:gap-[14px] md:order-3">

@@ -2,7 +2,7 @@ import { apiJson, apiRequest, type ApiPath } from '@/utils/api';
 import { csrfHeaders } from '@/utils/auth';
 import type {
   Attachment, CommentList, DevelopmentStage, Idea, IdeaBasics, IdeaClassification,
-  IdeaComment, IdeaSummary, IdeaTag, PageResponse, PublishIdeaRequest,
+  IdeaComment, IdeaSummary, IdeaTag, PageResponse, PublishIdeaRequest, UpdateIdeaRequest,
 } from '@/types';
 
 const ideaPath = (id: string): ApiPath => `/api/ideas/${encodeURIComponent(id)}`;
@@ -47,6 +47,22 @@ export const getMyIdeas = (signal?: AbortSignal) => apiJson<IdeaSummary[]>('/api
 
 export function postComment(id: string, content: string, clientRequestId: string) {
   return writeJson<IdeaComment>(`${ideaPath(id)}/comments`, 'POST', { content, clientRequestId });
+}
+
+export function updateComment(id: string, content: string) {
+  return writeJson<{ message: string; comment: IdeaComment }>(`/api/comments/${encodeURIComponent(id)}`, 'PUT', { content });
+}
+
+export function deleteComment(id: string) {
+  return writeJson<{ id: string; message: string }>(`/api/comments/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+export function updateIdea(id: string, data: UpdateIdeaRequest) {
+  return writeJson<Idea>(ideaPath(id), 'PUT', data);
+}
+
+export function deleteIdea(id: string) {
+  return writeJson<{ id: string; message: string }>(ideaPath(id), 'DELETE');
 }
 
 export async function setSavedIdea(id: string, saved: boolean) {
