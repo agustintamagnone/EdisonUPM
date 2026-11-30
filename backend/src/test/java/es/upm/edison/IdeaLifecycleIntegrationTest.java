@@ -59,9 +59,9 @@ class IdeaLifecycleIntegrationTest {
         @BeforeEach
         void setUp() throws Exception {
                 String suffix = UUID.randomUUID().toString();
-                founder = userRepository.save(new User("Founder", "founder-" + suffix + "@upm.es", UserRole.STUDENT, encoder.encode("test-password")));
-                otherStudent = userRepository.save(new User("Other", "other-" + suffix + "@upm.es", UserRole.STUDENT, encoder.encode("test-password")));
-                professor = userRepository.save(new User("Prof", "prof-" + suffix + "@upm.es", UserRole.PROFESSOR, encoder.encode("test-password")));
+                founder = userRepository.save(new User("Founder", "founder-" + suffix + "@upm.es", UserRole.STUDENT, encoder.encode("test-password"), false));
+                otherStudent = userRepository.save(new User("Other", "other-" + suffix + "@upm.es", UserRole.STUDENT, encoder.encode("test-password"), false));
+                professor = userRepository.save(new User("Prof", "prof-" + suffix + "@upm.es", UserRole.PROFESSOR, encoder.encode("test-password"), false));
                 founderSession = login(founder);
                 otherSession = login(otherStudent);
                 professorSession = login(professor);
@@ -80,7 +80,7 @@ class IdeaLifecycleIntegrationTest {
                                 {"title":"CampusShare","elevatorPitch":"Share bikes","problemStatement":"Slow transport",
                                  "solutionDescription":"Shared bikes"}""";
 
-                // Only students can create ideas
+                // Professors cannot create ideas (students and administrators can).
                 mvc.perform(post("/api/ideas").with(csrf()).session(professorSession)
                                 .contentType(MediaType.APPLICATION_JSON).content(basics))
                                 .andExpect(status().isForbidden());
@@ -113,7 +113,8 @@ class IdeaLifecycleIntegrationTest {
                                 .andExpect(status().isBadRequest());
                 mvc.perform(put("/api/ideas/{id}/classification", ideaId).with(csrf()).session(founderSession)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"tags\":[\"SOFTWARE\",\"GREEN_TECH\"],\"developmentStage\":\"CONCEPT\"}"))
+                                .content("{\"tags\":[\"SOFTWARE\",\"GREEN_TECH\"],\"developmentStage\":\"CONCEPT\","
+                                                + "\"metrics\":[\"20s needed for setting up the dashboard\"]}"))
                                 .andExpect(status().isOk());
                 // Exactly 3 industry tags are allowed
                 mvc.perform(put("/api/ideas/{id}/classification", ideaId).with(csrf())
@@ -128,7 +129,8 @@ class IdeaLifecycleIntegrationTest {
                                 .content("{\"tags\":[\"SOFTWARE\",\"GREEN_TECH\"],\"developmentStage\":\"PROTOTYPE\"}"))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.developmentStage").value("PROTOTYPE"))
-                                .andExpect(jsonPath("$.tags.length()").value(2));
+                                .andExpect(jsonPath("$.tags.length()").value(2))
+                                .andExpect(jsonPath("$.metrics[0]").value("20s needed for setting up the dashboard"));
 
                 mvc.perform(multipart("/api/ideas/{id}/attachments", ideaId)
                                 .file(new MockMultipartFile("file", "fake.png", "image/png", "not an image".getBytes())).with(csrf())
@@ -154,7 +156,8 @@ class IdeaLifecycleIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON).content(publish))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.status").value("PUBLISHED"))
-                                .andExpect(jsonPath("$.screenshots.length()").value(1));
+                                .andExpect(jsonPath("$.screenshots.length()").value(1))
+                                .andExpect(jsonPath("$.metrics.length()").value(1));
 
                 // Anonymous users can browse PUBLIC ideas (by text and by tag) and see the
                 // screenshot
@@ -166,7 +169,28 @@ class IdeaLifecycleIntegrationTest {
                 mvc.perform(get("/api/ideas").param("tag", "HEALTH_TECH"))
                                 .andExpect(jsonPath("$.content[*].id", not(hasItem(ideaId))));
                 mvc.perform(get("/api/ideas/{id}", ideaId))
-                                .andExpect(jsonPath("$.developmentStage").value("PROTOTYPE"));
+                                .andExpect(jsonPath("$.developmentStage").value("PROTOTYPE"))
+                                .andExpect(jsonPath("$.hasMetrics").value(true))
+                                .andExpect(jsonPath("$.metrics.length()").value(0));
+                mvc.perform(get("/api/ideas/{id}", ideaId).session(otherSession))
+                                .andExpect(jsonPath("$.metrics[0]").value("20s needed for setting up the dashboard"));
+                mvc.perform(put("/api/ideas/{id}/metrics", ideaId).with(csrf()).session(otherSession)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"metrics\":[\"Not the founder\"]}"))
+                                .andExpect(status().isForbidden());
+                mvc.perform(put("/api/ideas/{id}/metrics", ideaId).with(csrf()).session(founderSession)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"metrics\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"]}"))
+                                .andExpect(status().isUnprocessableEntity());
+                mvc.perform(put("/api/ideas/{id}/metrics", ideaId).with(csrf()).session(founderSession)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"metrics\":[\"20s needed for setting up the dashboard\","
+                                                + "\"3 residences signed a pilot\"]}"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.metrics.length()").value(2));
+                mvc.perform(get("/api/ideas/{id}", ideaId))
+                                .andExpect(jsonPath("$.metrics.length()").value(0))
+                                .andExpect(jsonPath("$.hasMetrics").value(true));
                 MvcResult attachments = mvc.perform(get("/api/ideas/{id}/attachments", ideaId))
                                 .andExpect(status().isOk()).andReturn();
                 String fileUrl = JsonPath.read(attachments.getResponse().getContentAsString(), "$[0].url");
@@ -198,11 +222,13 @@ class IdeaLifecycleIntegrationTest {
                 mvc.perform(get("/api/ideas/{id}/comments", ideaId))
                                 .andExpect(jsonPath("$.count").value(1));
 
-                // Only the author can delete; deletion is soft
+                // The author or an administrator can permanently delete a comment.
                 mvc.perform(delete("/api/comments/{id}", commentId).with(csrf()).session(professorSession))
                                 .andExpect(status().isForbidden());
                 mvc.perform(delete("/api/comments/{id}", commentId).with(csrf()).session(otherSession))
-                                .andExpect(status().isNoContent());
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.id").value(commentId))
+                                .andExpect(jsonPath("$.message").value("Comment deleted successfully"));
                 mvc.perform(get("/api/ideas/{id}/comments", ideaId))
                                 .andExpect(jsonPath("$.count").value(0));
 
@@ -219,6 +245,41 @@ class IdeaLifecycleIntegrationTest {
         }
 
         @Test
+        void draftContactIsOptionalAndPersistsWhenProvided() throws Exception {
+                String withoutContact = """
+                                {"title":"Contact test","elevatorPitch":"Pitch",
+                                 "problemStatement":"Problem","solutionDescription":"Solution"}
+                                """;
+                mvc.perform(post("/api/ideas").with(csrf()).session(founderSession)
+                                .contentType(MediaType.APPLICATION_JSON).content(withoutContact))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.contact").doesNotExist());
+
+                MvcResult created = mvc.perform(post("/api/ideas").with(csrf()).session(founderSession)
+                                .contentType(MediaType.APPLICATION_JSON).content("""
+                                                {"title":"Contact test","elevatorPitch":"Pitch",
+                                                 "problemStatement":"Problem","solutionDescription":"Solution",
+                                                 "contact":"  founder@example.com  "}
+                                                """))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.contact").value("founder@example.com"))
+                                .andReturn();
+                String ideaId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+                mvc.perform(get("/api/ideas/{id}", ideaId).session(founderSession))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.contact").value("founder@example.com"));
+
+                // Omitting optional contact when editing must preserve the saved value.
+                mvc.perform(put("/api/ideas/{id}/basics", ideaId).with(csrf()).session(founderSession)
+                                .contentType(MediaType.APPLICATION_JSON).content(withoutContact))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.contact").value("founder@example.com"));
+                mvc.perform(get("/api/ideas/{id}", ideaId).session(founderSession))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.contact").value("founder@example.com"));
+        }
+
+        @Test
         void upmCommunityIdeasRequireLogin() throws Exception {
                 MvcResult created = mvc.perform(post("/api/ideas").with(csrf()).session(founderSession)
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -227,7 +288,7 @@ class IdeaLifecycleIntegrationTest {
                                 .andReturn();
                 String ideaId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
 
-                // Drafts are only visible to the founder
+                // Drafts are visible to their founder and administrators.
                 mvc.perform(get("/api/ideas/{id}", ideaId).session(otherSession))
                                 .andExpect(status().isNotFound());
 
@@ -242,7 +303,9 @@ class IdeaLifecycleIntegrationTest {
 
                 mvc.perform(get("/api/ideas/{id}", ideaId)).andExpect(status().isUnauthorized());
                 mvc.perform(get("/api/ideas/{id}", ideaId).session(professorSession))
-                                .andExpect(status().isOk());
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.hasMetrics").value(false))
+                                .andExpect(jsonPath("$.metrics.length()").value(0));
 
                 // Feedback disabled: others cannot comment, the founder can
                 mvc.perform(post("/api/ideas/{id}/comments", ideaId).with(csrf()).session(professorSession)

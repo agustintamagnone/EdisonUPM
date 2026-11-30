@@ -32,12 +32,15 @@ Other packages: `dto` (JSON requests/responses), `exception` (errors and `Global
 |--------|------|-------------|
 | GET | `/api/tags` | Available tags (`GREEN_TECH`, `SOFTWARE`, `HARDWARE`, `HEALTH_TECH`, `ED_TECH`, `CIRCULAR_ECONOMY`) |
 | GET | `/api/development-stages` | Available stages (`CONCEPT`, `PROTOTYPE`, `MVP_LIVE`) |
-| GET | `/api/ideas?q=&tag=&page=&size=` | Browse/search published ideas |
+| GET | `/api/ideas?q=&tag=&stage=&page=&size=` | Browse/search published ideas; administrators see all states |
 | GET | `/api/ideas/mine` | My ideas |
-| GET | `/api/ideas/{id}` | Idea details |
+| GET | `/api/ideas/{id}` | Idea details (traction metrics are returned only to signed-in users) |
+| PUT | `/api/ideas/{id}` | Founder/admin: replace editable content; returns the updated idea |
+| DELETE | `/api/ideas/{id}` | Founder/admin: permanently delete an idea and related data; returns confirmation |
 | POST | `/api/ideas` | Step 1 – create draft (Basics) |
 | PUT | `/api/ideas/{id}/basics` | Step 1 – edit Basics |
-| PUT | `/api/ideas/{id}/classification` | Step 2 – tags (1-2) and development stage |
+| PUT | `/api/ideas/{id}/classification` | Step 2 – tags, development stage and optional traction metrics |
+| PUT | `/api/ideas/{id}/metrics` | Add or edit up to five traction metrics on your idea |
 | PUT / DELETE | `/api/ideas/{id}/mvp-link` | Step 2 – MVP link |
 | POST | `/api/ideas/{id}/publish` | Step 3 – publish (errors grouped by step: `basics`, `mvpProof`, `review`) |
 | POST | `/api/ideas/{id}/archive` | Archive |
@@ -45,13 +48,114 @@ Other packages: `dto` (JSON requests/responses), `exception` (errors and `Global
 | DELETE | `/api/ideas/{id}/attachments/{attachmentId}` | Remove screenshot |
 | GET | `/api/ideas/{id}/attachments/{attachmentId}/file` | Serve the image |
 | GET / POST | `/api/ideas/{id}/comments` | List / post comments (optional `clientRequestId` for idempotency) |
-| PUT / DELETE | `/api/comments/{commentId}` | Edit / delete (soft delete) own comment |
+| PUT | `/api/comments/{commentId}` | Author/admin: edit a comment; `200` with a message and the updated comment |
+| DELETE | `/api/comments/{commentId}` | Author/admin: permanently delete a comment; `200` with ID and confirmation message |
 | GET / PUT | `/api/users/me` | Own profile |
+| GET | `/api/users/{id}/activity` | Administrator: user details, counts and authored ideas/comments |
+| PUT | `/api/users/{id}/blocked` | Administrator: block/unblock a user; returns confirmation and the updated user |
 | GET / PUT / DELETE | `/api/users/me/saved-ideas[/{ideaId}]` | Saved ideas |
 | GET | `/api/users/founders`, `/api/users/mentors`, `/api/users/{id}` | Founders, mentors, profiles |
 
 
 ---
+
+### Edit and delete comments
+
+As an authenticated user, I want to edit or delete my own comments so I can correct or withdraw my feedback and receive confirmation of the result.
+
+Both operations require a session and CSRF. The comment's author or an administrator may perform them; being the idea's founder alone does not grant permission to change someone else's comments.
+
+- `PUT /api/comments/{commentId}` accepts `{"content":"Corrected comment"}`. It validates the text (required, at most 500 characters after trimming, HTTP/HTTPS links), saves the change and updates `updatedAt`. It returns `200` with `message: "Comment updated successfully"` and `comment`, containing the updated `CommentResponse`. It preserves the ID, idea, author, `createdAt` and creation key `clientRequestId`.
+- `DELETE /api/comments/{commentId}` accepts no body and permanently removes the database row. It returns `200` with `{"id":"<comment UUID>","message":"Comment deleted successfully"}`. The idea and other comments remain unchanged; the deleted comment no longer appears in the list or count.
+
+An anonymous request with valid CSRF returns `401`; missing/invalid CSRF or someone else's comment without administrator permission returns `403`. Missing or already deleted comments return `404`; invalid content returns `422` with `errors.content`, and malformed JSON returns `400`. Failed operations never return a success confirmation.
+
+**Frontend contract change:** editing now returns the comment inside `response.comment`, alongside the message. Deletion returns `200` with JSON instead of an empty `204`. Creation POST and listing GET response formats are unchanged. The frontend may display the messages after a successful response; its visual controls are not modified by this change.
+
+### Edit and delete an idea
+
+Both operations require a session and the current CSRF header. The founder or an administrator may use them. Existing wizard endpoints remain available.
+
+`PUT /api/ideas/{id}` returns `200` with the updated `IdeaResponse`. It replaces the editable content rather than applying a partial patch:
+
+```json
+{
+  "title": "CampusShare",
+  "elevatorPitch": "Share bikes between campuses",
+  "problemStatement": "Transport between campuses is slow",
+  "solutionDescription": "A shared bike booking app",
+  "contact": "founder@example.com",
+  "tags": ["SOFTWARE", "GREEN_TECH"],
+  "developmentStage": "PROTOTYPE",
+  "mvpUrl": "https://example.com/campusshare",
+  "metrics": ["50 weekly users"]
+}
+```
+
+The four basic text fields are required. Omitted/null `contact` and `mvpUrl` are cleared; omitted/null `metrics` becomes an empty list. Drafts may have no tags or stage yet; published and archived ideas require 1–3 tags and a stage. Metrics are limited to five entries of 200 characters, and contact to 2,000 characters. Founder, state, publication date, audience, feedback settings, screenshots and comments are preserved. Only administrators can edit archived ideas. Existing screenshot upload/remove endpoints remain draft-only.
+
+`DELETE /api/ideas/{id}` accepts no body and works for drafts, published and archived ideas. It returns `200` with `{"id":"<idea UUID>","message":"Idea deleted successfully"}`. It permanently removes the idea, all comments (including soft-deleted comments), bookmarks, attachments, tags, stage, metrics and commenter-role settings. It relies on the existing SQL foreign-key cascades; no schema change is required. Image files are deleted only after the database transaction commits; rollback preserves them. If filesystem cleanup fails after commit, the error is logged and cleanup continues for the remaining files; the database deletion remains confirmed.
+
+Without a session, requests with valid CSRF return `401`; missing/invalid CSRF returns `403`. Non-owners without administrator permission receive `403`, missing ideas `404`, invalid content or a non-admin archived edit `422`, and malformed JSON/unknown enum values `400`. A repeated deletion returns `404`.
+
+### Administrator permissions
+
+The role comes from the authenticated user stored in the database. Administrators use the existing API:
+
+- `GET /api/ideas` includes drafts, published and archived ideas for both audiences, with the same text, tag, stage and pagination filters. `/api/ideas/mine` still lists only the current user's own ideas.
+- Idea details, screenshots and `GET /api/ideas/{id}/comments` are accessible in every state. Comment lists include any legacy rows marked `DELETED`; the status column is retained for compatibility, but new deletions are permanent.
+- Administrators can edit/delete any idea or comment, create their own ideas through the publication wizard, and create comments even when feedback is disabled or their role is not in the allowed list. Editing preserves the original founder/author and idea state.
+- Validation, sessions and CSRF still apply. Other roles retain their existing permissions; public endpoints remain accessible anonymously.
+
+No schema migration or separate administrator endpoints are needed. For a manual check, log in as `admin.edison@upm.es` with `EdisonDemo2026!` and `UPM_ACCOUNT` using the session/CSRF instructions below, then use the same endpoints against another user's content.
+
+### Individual user activity
+
+From an individual user's profile, administrators can call `GET /api/users/{id}/activity` with their session. It returns `user` (ID, name, email, role and `blocked`), `ideaCount`, `ideas`, `commentCount` and `comments`. This GET request does not require CSRF.
+
+Lists are complete and ordered by creation date descending. `ideas` uses the existing summaries, including drafts, published and archived ideas and content hidden by blocking; full details remain available at `GET /api/ideas/{id}`. `comments` contains comments written by that user, including on other users' ideas, with their content, `ideaId` and timestamps. Legacy comments marked `DELETED` are included, as in other administrator views. Counts match the returned lists.
+
+Example of a user with no activity:
+
+```json
+{
+  "user": {
+    "id": "66666666-6666-6666-6666-666666666666",
+    "fullName": "Paco Jones",
+    "email": "paco.jones@example.com",
+    "role": "STUDENT",
+    "blocked": true
+  },
+  "ideaCount": 0,
+  "ideas": [],
+  "commentCount": 0,
+  "comments": []
+}
+```
+
+The frontend can show “Block” or “Unblock” according to `user.blocked` and use `PUT /api/users/{id}/blocked` with `{"blocked": true}` or `false`, a session and CSRF. It should not offer blocking for `user.role: "ADMINISTRATOR"`; the backend continues to enforce that rule. A fresh activity request reflects the updated state.
+
+Anonymous requests return `401`; any other role receives `403`, including when viewing their own activity. A missing user returns `404` and a malformed ID returns `400`. The public profile at `GET /api/users/{id}` remains available. The view reflects existing data: permanently deleted content disappears from lists and counts. No database changes or additional configuration are required.
+
+### Blocking and unblocking users
+
+An administrator can send `PUT /api/users/{id}/blocked` with their session, the current CSRF header and a JSON body:
+
+```json
+{"blocked": true}
+```
+
+It returns `200` with `message: "User blocked successfully"` and `user`, containing the updated user, including `blocked: true`. Send `{"blocked": false}` to unblock; the message becomes `"User unblocked successfully"`. Repeating the same request succeeds with the same state.
+
+- Administrators cannot be blocked, including by themselves: `422` with `errors.blocked`. Other roles receive `403`; an anonymous request with valid CSRF receives `401`. A missing user returns `404`; an omitted, null or invalid `blocked` field returns `400`.
+- Blocked accounts cannot log in: they receive the same `401` as incorrect credentials. On the next valid request from an existing session, Spring Security closes that session, clears its cookie and returns `401`. The check reads the current MySQL state without maintaining a custom session registry.
+- Their ideas are hidden from non-administrators in searches, matchmaking, bookmarks, details, screenshots and files. Their comments are excluded from lists and counts, including on other users' ideas. Comments by any author underneath a hidden idea are also unavailable. The public founders list excludes blocked accounts; profiles retain their format and `blocked` field.
+- Administrators retain access to hidden content for moderation. Blocking does not delete rows, bookmarks or image files, or change `IdeaStatus`, `CommentStatus`, dates or publication permissions.
+- Unblocking allows login again and restores the previous content visibility: drafts and archived ideas retain their usual restrictions. Sessions that were closed are not restored.
+
+The existing `users.blocked` column is reused; no schema update or database recreation is required. The seed includes five active accounts and one blocked test account.
+
+To check manually, log in as a student and as the administrator in separate clients. Block the student as administrator: verify `401` for the student's session and a new login, and confirm their ideas/comments disappear for visitors while remaining accessible to the administrator. Unblock the account and repeat login and browsing: the content should reappear without data loss.
 
 ## MySQL database – step-by-step guide
 
@@ -154,8 +258,6 @@ mysql --login-path=edison edison_upm < database/01_schema.sql
 mysql --login-path=edison edison_upm -e "source database/01_schema.sql"
 ```
 
-> ⚠️ This script **drops and recreates** the tables. Use it to initialize, not on real data.
-
 ### 4. (Optional) Sample data
 
 **macOS:**
@@ -234,9 +336,9 @@ Login accepts **application/x-www-form-urlencoded**, not JSON: `email`, `passwor
 - `UPM_ACCOUNT`: stored roles STUDENT, PROFESSOR and ADMINISTRATOR.
 - `EXTERNAL_USER`: stored role INVESTOR.
 
-The access option only checks the account type; it never assigns a role. Neither login nor profile updates allow role changes. Responses never contain passwords or hashes. Unknown email, incorrect password, or missing/mismatched option return the same 401 error.
+The access option only checks the account type; it never assigns a role. Neither login nor profile updates allow role changes. Responses never contain passwords or hashes. Unknown email, incorrect password, blocked account, or missing/mismatched option return the same 401 error.
 
-`X-User-Id` is ignored. Public GET endpoints remain anonymous and existing service permission checks remain in place. ADMINISTRATOR can log in via UPM_ACCOUNT but retains existing permissions: UPM_COMMUNITY visibility remains limited to students and professors.
+`X-User-Id` is ignored. Public GET endpoints remain anonymous and permissions are checked in the services. ADMINISTRATOR logs in via UPM_ACCOUNT and can manage all ideas and comments, including UPM_COMMUNITY content; students and professors retain community access, while investors see public publications.
 
 ### Sessions, cookies and frontend
 
@@ -290,6 +392,9 @@ All fictional accounts use **`EdisonDemo2026!`**, exclusively for local developm
 | elena.gomez@upm.es | UPM_ACCOUNT | PROFESSOR |
 | admin.edison@upm.es | UPM_ACCOUNT | ADMINISTRATOR |
 | javier.ortega@example.com | EXTERNAL_USER | INVESTOR |
+| paco.jones@example.com | UPM_ACCOUNT | STUDENT |
+
+The `paco.jones@example.com` account is initially blocked: login returns `401` until an administrator unblocks it. The other five accounts are active.
 
 ### Check login without a frontend (PowerShell)
 

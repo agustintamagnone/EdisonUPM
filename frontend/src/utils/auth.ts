@@ -7,6 +7,7 @@ export interface AuthUser {
   fullName: string;
   email: string;
   role: 'STUDENT' | 'PROFESSOR' | 'ADMINISTRATOR' | 'INVESTOR';
+  blocked?: boolean;
 }
 
 export interface LoginCredentials {

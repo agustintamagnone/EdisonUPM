@@ -7,6 +7,10 @@ export type IdeaStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type Visibility = 'PUBLIC' | 'UPM_COMMUNITY';
 export type UserRole = AuthUser['role'];
 
+export interface AdminUser extends AuthUser {
+  blocked: boolean;
+}
+
 export interface IdeaSummary {
   id: string;
   title: string;
@@ -33,7 +37,10 @@ export interface Attachment {
 export interface Idea extends IdeaSummary {
   problemStatement: string;
   solutionDescription: string;
+  contact: string | null;
   mvpUrl: string | null;
+  metrics: string[];
+  hasMetrics: boolean;
   feedbackEnabled: boolean;
   allowedCommenterRoles: UserRole[];
   screenshots: Attachment[];
@@ -46,6 +53,14 @@ export interface IdeaComment {
   content: string;
   createdAt: string;
   updatedAt: string | null;
+}
+
+export interface UserActivity {
+  user: AdminUser;
+  ideaCount: number;
+  ideas: IdeaSummary[];
+  commentCount: number;
+  comments: IdeaComment[];
 }
 
 export interface CommentList {
@@ -66,11 +81,13 @@ export interface IdeaBasics {
   elevatorPitch: string;
   problemStatement: string;
   solutionDescription: string;
+  contact: string;
 }
 
 export interface IdeaClassification {
   tags: IdeaTag[];
   developmentStage: DevelopmentStage;
+  metrics: string[];
 }
 
 export interface PublishIdeaRequest {
@@ -78,4 +95,16 @@ export interface PublishIdeaRequest {
   allowedCommenterRoles: UserRole[];
   visibility: Visibility;
   declarationAccepted: boolean;
+}
+
+export interface UpdateIdeaRequest {
+  title: string;
+  elevatorPitch: string;
+  problemStatement: string;
+  solutionDescription: string;
+  contact: string | null;
+  tags: IdeaTag[];
+  developmentStage: DevelopmentStage | null;
+  mvpUrl: string | null;
+  metrics: string[];
 }

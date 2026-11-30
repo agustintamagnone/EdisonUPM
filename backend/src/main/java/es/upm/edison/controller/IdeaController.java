@@ -2,7 +2,10 @@ package es.upm.edison.controller;
 
 import es.upm.edison.config.CurrentUser;
 import es.upm.edison.dto.IdeaBasicsRequest;
+import es.upm.edison.dto.UpdateIdeaRequest;
+import es.upm.edison.dto.DeleteIdeaResponse;
 import es.upm.edison.dto.IdeaClassificationRequest;
+import es.upm.edison.dto.IdeaMetricsRequest;
 import es.upm.edison.dto.IdeaResponse;
 import es.upm.edison.dto.IdeaSummaryResponse;
 import es.upm.edison.dto.MvpLinkRequest;
@@ -51,7 +54,7 @@ public class IdeaController {
         return ideaService.getDevelopmentStages();
     }
 
-    /** Repeat {@code tag} up to three times; optional {@code stage} filters without adding to the score. */
+    /** Repeat {@code tag} for any available tags; optional {@code stage} filters without adding to the score. */
     @GetMapping("/ideas")
     public PageResponse<IdeaSummaryResponse> browse(Principal principal,
                                                     @RequestParam(required = false) String q,
@@ -71,6 +74,18 @@ public class IdeaController {
     public IdeaResponse getIdea(Principal principal,
                                 @PathVariable UUID ideaId) {
         return ideaService.getIdea(ideaId, CurrentUser.id(principal));
+    }
+
+    @PutMapping("/ideas/{ideaId}")
+    public IdeaResponse updateIdea(Principal principal,
+                                   @PathVariable UUID ideaId,
+                                   @RequestBody UpdateIdeaRequest request) {
+        return ideaService.updateIdea(ideaId, CurrentUser.id(principal), request);
+    }
+
+    @DeleteMapping("/ideas/{ideaId}")
+    public DeleteIdeaResponse deleteIdea(Principal principal, @PathVariable UUID ideaId) {
+        return ideaService.deleteIdea(ideaId, CurrentUser.id(principal));
     }
 
     // ---------- Drafts (publication wizard) ----------
@@ -94,6 +109,13 @@ public class IdeaController {
                                              @PathVariable UUID ideaId,
                                              @RequestBody IdeaClassificationRequest request) {
         return ideaService.updateClassification(ideaId, CurrentUser.id(principal), request);
+    }
+
+    @PutMapping("/ideas/{ideaId}/metrics")
+    public IdeaResponse updateMetrics(Principal principal,
+                                     @PathVariable UUID ideaId,
+                                     @RequestBody IdeaMetricsRequest request) {
+        return ideaService.updateMetrics(ideaId, CurrentUser.id(principal), request);
     }
 
     @PutMapping("/ideas/{ideaId}/mvp-link")
