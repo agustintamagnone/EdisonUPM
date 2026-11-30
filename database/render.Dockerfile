@@ -1,0 +1,3 @@
+FROM mysql:8.4
+
+COPY 00_create_database.sql 01_schema.sql 02_seed.sql /docker-entrypoint-initdb.d/

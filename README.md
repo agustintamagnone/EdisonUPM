@@ -1,5 +1,28 @@
 # Edison UPM
 
+## Run with Docker Compose
+
+Docker Compose starts MySQL, the Spring Boot API and the Next.js frontend:
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:3000>. The API is available at <http://localhost:8080>. On the first start, MySQL runs the scripts in `database/` in filename order to create the schema and load sample data. The database and uploaded screenshots persist in Docker volumes.
+
+The Compose defaults are for local development. Set `MYSQL_ROOT_PASSWORD` and `DB_PASSWORD` in a root `.env` file to use different credentials. `NEXT_PUBLIC_API_BASE_URL` is compiled into the frontend image; rebuild the frontend after changing it. To remove the containers and all persisted database/image data, use `docker compose down -v`.
+
+The backend Dockerfile builds the existing Spring Boot executable jar with Maven. No extra Maven Docker plugin or `pom.xml` change is needed.
+
+## Deploy to Render
+
+Render uses `render.yaml` to create the frontend, backend, and private MySQL service. In Render, create a **Blueprint** from this repository and provide the requested values:
+
+- `NEXT_PUBLIC_API_BASE_URL`: the public HTTPS URL of the `edison-backend` service (for example, `https://edison-backend.onrender.com`).
+- `CORS_ALLOWED_ORIGINS`: the public HTTPS URL of the `edison-frontend` service (for example, `https://edison-frontend.onrender.com`).
+
+Use the exact service URLs Render assigns, without a trailing slash. The frontend API URL is compiled into its image, so update it and redeploy the frontend if it changes. The Blueprint uses a persistent MySQL disk and a disk for uploaded images; these require paid Render services. MySQL initializes the schema on its first start, but deliberately does not load the local demo accounts and their publicly known passwords. The application currently has no public user-registration flow, so provision real users securely before enabling sign-in. Do not mount or load `database/02_seed.sql` on a public deployment.
+
 🇬🇧 **English** · 🇪🇸 [Español](README.es.md)
 
 Ideas platform for the Universidad Politécnica de Madrid: students publish ideas (with screenshots and a link to their MVP) and the community leaves feedback.

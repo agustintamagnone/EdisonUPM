@@ -1,0 +1,70 @@
+services:
+  - type: pserv
+    runtime: docker
+    name: edison-db
+    region: frankfurt
+    plan: 0.5c-512mb
+    dockerfilePath: ./database/render.Dockerfile
+    dockerContext: ./database
+    envVars:
+      - key: MYSQL_DATABASE
+        value: edison_upm
+      - key: MYSQL_USER
+        value: edison
+      - key: MYSQL_PASSWORD
+        generateValue: true
+      - key: MYSQL_ROOT_PASSWORD
+        generateValue: true
+    disk:
+      name: mysql-data
+      mountPath: /var/lib/mysql
+      sizeGB: 10
+
+  - type: web
+    runtime: docker
+    name: edison-backend
+    region: frankfurt
+    plan: 0.5c-512mb
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/tags
+    envVars:
+      - key: DB_HOST
+        fromService:
+          type: pserv
+          name: edison-db
+          property: host
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_USERNAME
+        fromService:
+          type: pserv
+          name: edison-db
+          envVarKey: MYSQL_USER
+      - key: DB_PASSWORD
+        fromService:
+          type: pserv
+          name: edison-db
+          envVarKey: MYSQL_PASSWORD
+      - key: IMAGES_DIR
+        value: /data/images
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+    disk:
+      name: uploaded-images
+      mountPath: /data/images
+      sizeGB: 1
+
+  - type: web
+    runtime: docker
+    name: edison-frontend
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /
+    envVars:
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false
