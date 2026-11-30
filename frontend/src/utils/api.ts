@@ -1,5 +1,3 @@
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '');
-
 export type ApiPath = `/api/${string}`;
 
 export class ApiError extends Error {
@@ -13,11 +11,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * API calls go to the frontend's own origin; next.config.mjs forwards /api/* to the backend
+ * (NEXT_PUBLIC_API_BASE_URL). Same origin means the session cookie is always sent.
+ */
 export function apiUrl(path: ApiPath): string {
-  if (!apiBaseUrl) {
-    throw new ApiError('The API URL is missing. Set NEXT_PUBLIC_API_BASE_URL and restart the frontend.');
-  }
-  return `${apiBaseUrl}${path}`;
+  return path;
 }
 
 export async function apiRequest(path: ApiPath, options?: RequestInit): Promise<Response> {
