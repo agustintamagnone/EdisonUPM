@@ -1,9 +1,11 @@
 @startuml Idea_and_Comment_Moderation_States
 ' Edison UPM - Idea and comment moderation statuses (Sprint 3, task 3.3.7, US 3.3 Admin idea and comment management)
-' Design proposal. Starts from the statuses implemented in Sprint 1:
-'  - IdeaStatus DRAFT, PUBLISHED, ARCHIVED (model/IdeaStatus.java, IdeaService.publish/archive)
-'  - CommentStatus VISIBLE, DELETED (model/CommentStatus.java, soft delete in CommentService)
-' and adds HIDDEN_BY_ADMIN to both. Only an ADMINISTRATOR can enter or leave it.
+' Documents what is implemented (main, "Implemented admin functionalities"):
+'  - IdeaStatus DRAFT, PUBLISHED, ARCHIVED (model/IdeaStatus.java)
+'  - IdeaService.updateIdea / archive / deleteIdea, IdeaAccess.loadOwn: founder OR administrator
+'  - CommentService.update / delete: author OR administrator; delete is permanent
+'  - Content of blocked users is hidden from everyone except administrators (IdeaRepository, CommentRepository)
+' Administrators moderate with the same transitions as the owner; there is no separate "hidden" status.
 
 title Edison UPM - Idea and Comment Moderation Statuses (Sprint 3)
 
@@ -16,68 +18,59 @@ skinparam state {
   BackgroundColor #F1F1F1
   BorderColor #555555
 }
-skinparam state<<new>> {
-  BackgroundColor #FFF4D6
-  BorderColor #B8860B
-}
 skinparam note {
   BackgroundColor #FFFFFF
   BorderColor #555555
 }
 
 state "Idea" as IDEA {
-  state "DRAFT" as I_DRAFT : Only the founder sees it
+  state "DRAFT" as I_DRAFT : Only the founder and\nadministrators see it
   state "PUBLISHED" as I_PUB : Visible by its visibility\n(PUBLIC / UPM_COMMUNITY)
-  state "ARCHIVED" as I_ARCH : Only the founder sees it
-  state "HIDDEN_BY_ADMIN" as I_HIDDEN <<new>> : Only the founder and\nadministrators see it
+  state "ARCHIVED" as I_ARCH : Only the founder and\nadministrators see it
 
-  [*] --> I_DRAFT : founder creates draft
-  I_DRAFT --> I_DRAFT : founder edits steps
-  I_DRAFT --> I_PUB : founder publishes\n[all steps valid]
-  I_PUB --> I_ARCH : founder archives
-  I_PUB --> I_HIDDEN : <b>admin hides</b>\n[reason given]
-  I_HIDDEN --> I_PUB : <b>admin restores</b>\n[reason given]
-  I_ARCH --> [*]
+  [*] --> I_DRAFT : student or <b>admin</b>\ncreates idea
+  I_DRAFT --> I_DRAFT : founder / <b>admin</b>\nedits wizard steps
+  I_DRAFT --> I_PUB : founder / <b>admin</b> publishes\n[all steps valid]
+  I_PUB --> I_PUB : founder / <b>admin</b>\nedits content
+  I_PUB --> I_ARCH : founder / <b>admin</b>\narchives
+  I_ARCH --> I_ARCH : <b>admin only</b>\nedits content
+  I_DRAFT --> [*] : founder / <b>admin</b>\ndeletes permanently
+  I_PUB --> [*] : founder / <b>admin</b>\ndeletes permanently
+  I_ARCH --> [*] : founder / <b>admin</b>\ndeletes permanently
 }
 
 state "Comment" as COMMENT {
   state "VISIBLE" as C_VIS : Listed on the idea
-  state "DELETED" as C_DEL : Soft delete: kept in DB,\nnot listed
-  state "HIDDEN_BY_ADMIN" as C_HIDDEN <<new>> : Not listed; the author sees\n"Hidden by moderation"
 
-  [*] --> C_VIS : user posts comment
-  C_VIS --> C_VIS : author edits
-  C_VIS --> C_DEL : author deletes
-  C_VIS --> C_HIDDEN : <b>admin hides</b>\n[reason given]
-  C_HIDDEN --> C_VIS : <b>admin restores</b>\n[reason given]
-  C_DEL --> [*]
+  [*] --> C_VIS : user posts comment\n[feedback enabled, role allowed]
+  C_VIS --> C_VIS : author / <b>admin</b>\nedits
+  C_VIS --> [*] : author / <b>admin</b>\ndeletes permanently
 }
 
 note bottom of IDEA
-  <b>While an idea is HIDDEN_BY_ADMIN</b>
-  Left out of browse and search; others get 404.
-  The founder sees it with a banner and the reason,
-  but cannot edit or archive it until it is restored.
-  Its comments are kept; no new comments or metrics.
-  DRAFT and ARCHIVED ideas are not public,
-  so they are not moderated.
+  <b>Permanent deletion</b> removes the idea with its
+  comments, attachments (and image files), saved
+  entries, tags, stage and metrics (ON DELETE CASCADE).
+  It cannot be undone.
+  ARCHIVED is final: there is no "unarchive".
 end note
 
 note bottom of COMMENT
-  <b>Rules</b>
-  The author cannot edit or delete a hidden comment.
-  A DELETED comment cannot be hidden or restored.
-  Hiding an idea does not change its comments' statuses.
+  CommentStatus also has DELETED (Sprint 1 soft delete),
+  but deletion is now permanent, so no comment
+  reaches that status any more.
+  Administrators can comment on any idea, even
+  when feedback is disabled.
 end note
 
 legend right
-  |= Colour |= Meaning |
-  |<#F1F1F1> | Implemented (Sprint 1) |
-  |<#FFF4D6> | New in Sprint 3 (US 3.3) |
-  | <b>bold</b> | Only an ADMINISTRATOR |
-  Every admin action needs a reason (10..500 characters),
-  shown to the founder or author.
-  Database: CHECK on ideas.status and comments.status
-  must add 'HIDDEN_BY_ADMIN'.
+  <b>Who can do what</b>
+  founder / <b>admin</b> = the owner or any ADMINISTRATOR
+  <b>admin only</b> = only an ADMINISTRATOR
+  Others get 403 (Forbidden).
+  ----
+  <b>Blocked users</b> (US 3.4): their ideas and comments keep
+  their status but are hidden from everyone except
+  administrators until the account is unblocked.
 endlegend
 @enduml
