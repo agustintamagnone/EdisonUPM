@@ -1,0 +1,126 @@
+@startuml Admin_Suspends_a_User
+' Edison UPM - Admin suspends (blocks) a user (Sprint 3, task 3.4.6, US 3.4 Admin user management)
+' Documents what is implemented (main, "Implemented admin functionalities"):
+'  - frontend: app/admin/users/[userId]/page.tsx (toggleBlocked), utils/admin.ts (updateUserBlocked)
+'  - backend: UserController.updateBlocked -> UserService.updateBlocked (PUT /api/users/{id}/blocked)
+'             BlockedUserFilter (ends sessions of blocked users), SecurityConfig authentication provider
+' In the code "suspend" is called "block" (users.blocked BOOL).
+
+title Edison UPM - Admin Suspends (Blocks) a User (Sprint 3)
+
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam dpi 130
+skinparam ArrowColor #333333
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam participant {
+  BackgroundColor #F1F1F1
+  BorderColor #555555
+}
+skinparam actor {
+  BackgroundColor #F1F1F1
+  BorderColor #555555
+}
+skinparam database {
+  BackgroundColor #F1F1F1
+  BorderColor #555555
+}
+skinparam sequence {
+  LifeLineBorderColor #888888
+  GroupBorderColor #555555
+  GroupHeaderFontStyle bold
+}
+skinparam note {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+actor "Administrator" as Admin
+participant "Frontend\n/admin/users/{id}" as FE
+participant "Spring Security\n(session, CSRF,\nBlockedUserFilter)" as SEC
+participant "UserController" as UC
+participant "UserService" as US
+participant "UserRepository" as UR
+database "MySQL\nusers" as DB
+actor "Blocked user\n(already signed in)" as Blocked
+
+== 1. Admin blocks the account ==
+
+Admin -> FE : Click "Block user"
+FE --> Admin : "Block this account and hide its content?"
+Admin -> FE : Confirm block
+FE -> SEC : GET /api/auth/csrf
+SEC --> FE : CSRF token
+FE -> SEC : PUT /api/users/{id}/blocked\n{ "blocked": true } + X-CSRF-TOKEN
+activate SEC
+SEC -> SEC : Check session and CSRF token\n(admin is not blocked)
+SEC -> UC : updateBlocked(adminId, userId, request)
+activate UC
+UC -> US : updateBlocked(userId, adminId, request)
+activate US
+US -> UR : requireCurrent(adminId)
+UR -> DB : SELECT user
+UR --> US : admin
+
+alt caller is not ADMINISTRATOR
+  US --> FE : 403 "Only administrators can manage users\nor view their activity"
+else user does not exist
+  US -> UR : findById(userId)
+  UR --> US : empty
+  US --> FE : 404 "User not found"
+else target is an ADMINISTRATOR
+  US -> UR : findById(userId)
+  UR --> US : target
+  US --> FE : 422 "Administrators cannot be blocked"
+else OK
+  US -> UR : findById(userId)
+  UR --> US : target
+  US -> US : target.setBlocked(true)
+  US -> DB : UPDATE users SET blocked = 1\n(on transaction commit)
+  US --> UC : { message: "User blocked successfully", user }
+  deactivate US
+  UC --> SEC : 200 OK
+  deactivate UC
+  SEC --> FE : 200 OK
+  deactivate SEC
+  FE --> Admin : Show "User blocked successfully",\nstatus Blocked, "Unblock user" button
+end
+
+note over FE, DB
+  From now on the user's ideas and comments are left out of
+  every list and search for everyone except administrators
+  (founder.blocked = false / author.blocked = false in the queries).
+end note
+
+== 2. The blocked user's open session ends ==
+
+Blocked -> SEC : Any request with the old session cookie\n(e.g. GET /api/users/me)
+activate SEC
+SEC -> UR : findCurrent(userId)
+UR --> SEC : user (blocked = true)
+SEC -> SEC : Log out: clear security context\nand JSESSIONID cookie
+SEC --> Blocked : 401 "User account is blocked"
+deactivate SEC
+note right of Blocked
+  The frontend treats 401 as
+  "Your session has ended.
+  Sign in to continue."
+end note
+
+== 3. The blocked user tries to sign in again ==
+
+Blocked -> SEC : POST /api/auth/login (email, password, accountType)
+activate SEC
+SEC -> UR : findByEmailIgnoreCase(email)
+UR --> SEC : user (blocked = true)
+SEC --> Blocked : 401 "Invalid credentials or access option"
+deactivate SEC
+note right of Blocked
+  Same message as a wrong password,
+  so the block is not revealed.
+  Unblocking: PUT .../blocked
+  { "blocked": false } (same flow).
+end note
+@enduml

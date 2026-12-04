@@ -1,0 +1,85 @@
+@startuml Admin_User_Management_Use_Cases
+' Edison UPM - Admin user management (Sprint 3, task 3.4.4, US 3.4 Admin user management)
+' Documents what is implemented (main, "Implemented admin functionalities"):
+'  - frontend: app/admin/page.tsx (Users tab), app/admin/users/[userId]/page.tsx, utils/admin.ts
+'  - backend: UserController PUT /api/users/{id}/blocked, GET /api/users/{id}/activity
+'             UserService.updateBlocked / getActivity, BlockedUserFilter, SecurityConfig (login)
+left to right direction
+
+title Edison UPM - Admin User Management (Sprint 3)
+
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam dpi 130
+skinparam ArrowColor #333333
+skinparam actorStyle awesome
+skinparam usecase {
+  BackgroundColor #F1F1F1
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #333333
+}
+skinparam note {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+actor "Administrator" as Admin
+actor "Platform User\n(Student / Professor / Investor)" as User
+
+rectangle "Edison UPM" {
+  usecase "Search users\n(name, email, role, status)" as UC_Search
+  usecase "View user activity\n(their ideas and comments)" as UC_Activity
+  usecase "Block user" as UC_Block
+  usecase "Unblock user" as UC_Unblock
+  usecase "Edit, archive or delete\nthe user's ideas" as UC_Ideas
+  usecase "Edit or delete\nthe user's comments" as UC_Comments
+  usecase "Sign in" as UC_SignIn
+}
+
+Admin --> UC_Search
+Admin --> UC_Activity
+User --> UC_SignIn
+
+UC_Activity <.. UC_Block : <<extend>>
+UC_Activity <.. UC_Unblock : <<extend>>
+UC_Activity <.. UC_Ideas : <<extend>>
+UC_Activity <.. UC_Comments : <<extend>>
+UC_Block -[hidden]- UC_SignIn
+
+note right of UC_Block
+  <b>Rules</b> (UserService.updateBlocked)
+  Every admin use case requires role
+  ADMINISTRATOR (else 403).
+  Administrators cannot be blocked (422), so an
+  admin can never block themselves or another
+  admin, and an active admin always remains.
+  The admin confirms before blocking:
+  "Block this account and hide its content?"
+end note
+
+note right of UC_SignIn
+  <b>While the account is blocked</b>
+  Sign in is rejected (401, same message as
+  wrong credentials).
+  An open session ends on its next request
+  (401 "User account is blocked").
+  Their ideas and comments are hidden from
+  everyone except administrators; nothing is
+  deleted. Unblocking makes them visible again.
+end note
+
+note bottom of UC_Search
+  The list shows users who have authored an
+  idea or a comment (blocked ones included),
+  with status Active / Blocked.
+  Search runs in the browser.
+end note
+
+legend right
+  Not in scope (not implemented): changing roles,
+  deleting accounts, creating users.
+endlegend
+@enduml
